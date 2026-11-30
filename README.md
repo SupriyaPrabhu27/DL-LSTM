@@ -1,39 +1,44 @@
 # DL- Developing a Deep Learning Model for NER using LSTM
 # SUPRIYA PRABHU
-# 212224240165
 
 ## AIM
 To develop an LSTM-based model for recognizing the named entities in the text.
 
-## THEORY
-An LSTM-based model for recognizing named entities is a type of neural network that uses Long Short-Term Memory (LSTM) layers to identify and classify proper names and entities within a text, such as person names, locations, organizations, dates, etc. It is commonly employed in Named Entity Recognition (NER) tasks because LSTMs are effective at capturing sequential dependencies and context within text. Typically, these models process tokenized input data, learn contextual representations, and output labels for each token indicating whether it belongs to a specific entity type. This approach improves the accuracy of extracting meaningful information from unstructured text data.
+## Problem Statement and Dataset
 
 
 ## DESIGN STEPS
-
 ### STEP 1: 
+
 Load data, create word/tag mappings, and group sentences.
 
 ### STEP 2: 
+
 Convert sentences to index sequences, pad to fixed length, and split into training/testing sets.
 
 ### STEP 3: 
+
 Define dataset and DataLoader for batching.
 
 ### STEP 4: 
+
 Build a bidirectional LSTM model for sequence tagging.
 
 ### STEP 5: 
+
 Train the model over multiple epochs, tracking loss.
 
 ### STEP 6: 
+
 Evaluate model accuracy, plot loss curves, and visualize predictions on a sample.
+
+
 
 ## PROGRAM
 
-### Name: Aadhithya V
+### Name: Nevathitha N 
 
-### Register Number: 212225040002
+### Register Number: 212224230185
 
 ```python
 import pandas as pd
@@ -47,215 +52,180 @@ from sklearn.metrics import classification_report
 from torch.nn.utils.rnn import pad_sequence
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
-
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+# Device configuration
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Using device: {device}")
-
-data = pd.read_csv('/content/ner_dataset.csv', encoding='latin1').ffill()
-words = list(data['Word'].unique())
-tags = list(data['Tag'].unique())
+# Load and prepare data
+data = pd.read_csv("E://Deep Learning//Exp-6.csv", encoding="latin1").ffill()
+words = list(data["Word"].unique())
+tags = list(data["Tag"].unique())
 
 if "ENDPAD" not in words:
-  words.append("ENDPAD")
+    words.append("ENDPAD")
 
 word2idx = {w: i + 1 for i, w in enumerate(words)}
 tag2idx = {t: i for i, t in enumerate(tags)}
 idx2tag = {i: t for t, i in tag2idx.items()}
-
 data.head(50)
-
 print("Unique words in corpus:", data['Word'].nunique())
 print("Unique tags in corpus:", data['Tag'].nunique())
-
 print("Unique tags are:", tags)
-
+# Group words by sentences
 class SentenceGetter:
-  def __init__(self, data):
-    self.grouped = data.groupby("Sentence #", group_keys=False).apply(
-        lambda s: [(w, t) for w, t in zip(s["Word"], s["Tag"])]
-    )
-    self.sentences = list(self.grouped)
+    def __init__(self, data):
+        self.grouped = data.groupby("Sentence #", group_keys=False).apply(
+            lambda s: [(w, t) for w, t in zip(s["Word"], s["Tag"])]
+        )
+        self.sentences = list(self.grouped)
 
 getter = SentenceGetter(data)
 sentences = getter.sentences
-
 sentences[35]
-
+# Encode sentences
 X = [[word2idx[w] for w, t in s] for s in sentences]
 y = [[tag2idx[t] for w, t in s] for s in sentences]
 word2idx
-
 plt.hist([len(s) for s in sentences], bins=50)
 plt.show()
-
+# Pad sequences
 max_len = 50
-X_pad = pad_sequence([torch.tensor(seq) for seq in X], batch_first=True, padding_value=word2idx['ENDPAD'])
-y_pad = pad_sequence([torch.tensor(seq) for seq in y], batch_first=True, padding_value=tag2idx['O'])
-
+X_pad = pad_sequence([torch.tensor(seq) for seq in X], batch_first=True, padding_value=word2idx["ENDPAD"])
+y_pad = pad_sequence([torch.tensor(seq) for seq in y], batch_first=True, padding_value=tag2idx["O"])
 X_pad = X_pad[:, :max_len]
 y_pad = y_pad[:, :max_len]
-
 X_pad[0]
-
 y_pad[0]
-
+# Train/test split
 X_train, X_test, y_train, y_test = train_test_split(X_pad, y_pad, test_size=0.2, random_state=1)
-
+# Dataset class
 class NERDataset(Dataset):
-  def __init__(self, X, y):
-    self.X = X
-    self.y = y
+    def __init__(self, X, y):
+        self.X = X
+        self.y = y
 
-  def __len__(self):
-    return len(self.X)
+    def __len__(self):
+        return len(self.X)
 
-  def __getitem__(self, idx): # Changed 'delf' to 'self'
-    return {
-        "input_ids": self.X[idx],
-        "labels": self.y[idx]
-    }
+    def __getitem__(self, idx):
+        return {
+            "input_ids": self.X[idx],
+            "labels": self.y[idx]
+        }
 
 train_loader = DataLoader(NERDataset(X_train, y_train), batch_size=32, shuffle=True)
-test_loader = DataLoader(NERDataset(X_test, y_test), batch_size=32, shuffle=False)
+test_loader = DataLoader(NERDataset(X_test, y_test), batch_size=32)
 
+# Model definition
 class BiLSTMTagger(nn.Module):
-  def __init__(self, vocab_size, target_size, embedding_dim=50, hidden_dim=100):
-    super(BiLSTMTagger, self).__init__()
-    self.embedding = nn.Embedding(vocab_size, embedding_dim)
-    self.dropout = nn.Dropout(0.1)
-    self.lstm = nn.LSTM(embedding_dim, hidden_dim, batch_first=True, bidirectional=True)
-    self.fc = nn.Linear(hidden_dim*2, target_size)
+    def __init__(self, vocab_size, tagset_size, embedding_dim=100, hidden_dim=256):
+        super(BiLSTMTagger, self).__init__()
+        self.hidden_dim = hidden_dim
+        self.embedding_dim = embedding_dim
 
-  def forward(self, x):
-    x=self.embedding(x)
-    x=self.dropout(x)
-    x,_=self.lstm(x)
-    return self.fc(x)
+        self.word_embeddings = nn.Embedding(vocab_size, embedding_dim)
 
+        self.lstm = nn.LSTM(embedding_dim, hidden_dim, bidirectional=True, batch_first=True)
 
-model=BiLSTMTagger(len(word2idx)+1, len(tag2idx)).to(device)
-loss_fn = nn.CrossEntropyLoss()
-optimizer = torch.optim.Adam(model.parameters(),lr=0.001)
+        self.hidden2tag = nn.Linear(hidden_dim * 2, tagset_size)
 
-
+    def forward(self, input_ids):
+        embeddings = self.word_embeddings(input_ids)
+        lstm_out, _ = self.lstm(embeddings)
+        tag_space = self.hidden2tag(lstm_out)
+        return tag_space
+model = BiLSTMTagger(len(words) + 1, len(tags)).to(device)
+loss_fn = nn.CrossEntropyLoss(ignore_index=tag2idx["O"])
+optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+ning and Evaluation Functions
 def train_model(model, train_loader, test_loader, loss_fn, optimizer, epochs=3):
     train_losses, val_losses = [], []
-
     for epoch in range(epochs):
-        model.train()
-        total_loss = 0
+      model.train()
+      total_loss = 0
+      for batch in train_loader:
+        input_ids = batch["input_ids"].to(device)
+        labels = batch["labels"].to(device)
+        optimizer.zero_grad()
+        outputs = model(input_ids)
+        loss = loss_fn(outputs.view(-1, len(tag2idx)), labels.view(-1))
+        loss.backward()
+        optimizer.step()
+        total_loss += loss.item()
+      train_losses.append(total_loss)
 
-        for batch in train_loader:
-            input_ids = batch["input_ids"].to(device)
-            labels = batch["labels"].to(device)
-
-            optimizer.zero_grad()
-            outputs = model(input_ids)
-            loss = loss_fn(outputs.view(-1, len(tag2idx)), labels.view(-1))
-            loss.backward()
-            optimizer.step()
-
-            total_loss += loss.item()
-
-        train_losses.append(total_loss)
-
-        model.eval()
-        val_loss = 0
-
-        with torch.no_grad():
-            for batch in test_loader:
-                input_ids = batch["input_ids"].to(device)
-                labels = batch["labels"].to(device)
-
-                outputs = model(input_ids)
-                loss = loss_fn(outputs.view(-1, len(tag2idx)), labels.view(-1))
-
-                val_loss += loss.item()
-
-        val_losses.append(val_loss)
-
-        print(f"Epoch {epoch+1}: Train Loss = {total_loss:.4f}, Val Loss = {val_loss:.4f}")
+      model.eval()
+      val_loss = 0
+      with torch.no_grad():
+        for batch in test_loader:
+          input_ids = batch["input_ids"].to(device)
+          labels = batch['labels'].to(device)
+          outputs = model(input_ids)
+          loss = loss_fn(outputs.view(-1, len(tag2idx)), labels.view(-1))
+          val_loss += loss.item()
+      val_losses.append(val_loss)
+      print(f"Epoch {epoch+1}: Train Loss = {total_loss:.4f}, Val Loss = {val_loss:.4f}")
 
     return train_losses, val_losses
-
 def evaluate_model(model, test_loader, X_test, y_test):
     model.eval()
     true_tags, pred_tags = [], []
-
     with torch.no_grad():
         for batch in test_loader:
             input_ids = batch["input_ids"].to(device)
             labels = batch["labels"].to(device)
-
             outputs = model(input_ids)
             preds = torch.argmax(outputs, dim=-1)
-
             for i in range(len(labels)):
                 for j in range(len(labels[i])):
-                    if labels[i][j] != tag2idx["O"]:  # Assuming "O" is the padding tag
+                    if labels[i][j] != tag2idx["O"]:
                         true_tags.append(idx2tag[labels[i][j].item()])
                         pred_tags.append(idx2tag[preds[i][j].item()])
 
-
+# Run training and evaluation
 train_losses, val_losses = train_model(model, train_loader, test_loader, loss_fn, optimizer, epochs=3)
 evaluate_model(model, test_loader, X_test, y_test)
-
-print('Name: SHYAM S')
-print('Register Number: 212223240156\n')
-history_df = pd.DataFrame({'loss': train_losses, 'Val_loss':val_losses})
-history_df.plot(title='Loss over Epochs')
-plt.xlabel('Epochs')
-plt.ylabel('Loss')
+# Plot loss
+print('Name: Nevathitha N ')
+print('Register Number:212224230185 ')
+history_df = pd.DataFrame({"loss": train_losses, "val_loss": val_losses})
+history_df.plot(title="Loss Over Epochs")
+plt.xlabel("Epoch")
+plt.ylabel("Loss")
 plt.grid(True)
 plt.show()
-
+# Inference and prediction
 i = 125
-
 model.eval()
-
-# Prepare the sample input
 sample = X_test[i].unsqueeze(0).to(device)
-
-# Get the model's output
 output = model(sample)
-
-# Get predictions by finding the index with the highest score
 preds = torch.argmax(output, dim=-1).squeeze().cpu().numpy()
-
-# Get the true labels
 true = y_test[i].numpy()
 
-# Printing user details (Fill in your own information)
-print('Name: BALAJI J')
-print('Register Number: 212224040042\n')
-
-# Print header for the output table
-print("{:<15} {:<10} {}".format("Word", "True", "Pred"))
-print("-" * 40)
-
-# Iterate through the words and their true and predicted labels
+print('Name: Nevathitha N')
+print('Register Number:212224230185')
+print("{:<15} {:<10} {}\n{}".format("Word", "True", "Pred", "-" * 40))
 for w_id, true_tag, pred_tag in zip(X_test[i], y_test[i], preds):
-    # Skip padding tokens (ENDPAD)
     if w_id.item() != word2idx["ENDPAD"]:
-        word = words[w_id.item() - 1]  # Map word ID to actual word (adjust if necessary)
-        true_label = tags[true_tag.item()]  # Get the true label for the word
-        pred_label = tags[pred_tag]  # Get the predicted label for the word
+        word = words[w_id.item() - 1]
+        true_label = tags[true_tag.item()]
+        pred_label = tags[pred_tag]
+        print(f"{word:<15} {true_label:<10} {pred_label}")
 
-        # Print the word along with its true and predicted labels
-        print(f"{word: <15} {true_label: <10} {pred_label}")
+
 
 ```
 
-## OUTPUT
+### OUTPUT
 
-### Loss Vs Epoch Plot
+## Loss Vs Epoch Plot
 
-![image](https://github.com/user-attachments/assets/2d662603-2fd4-4303-a512-b06b155a274b)
+<img width="720" height="561" alt="image" src="https://github.com/user-attachments/assets/6190149c-a633-4846-be10-f161dbb4d724" />
+
 
 ### Sample Text Prediction
 
-![image](https://github.com/user-attachments/assets/7a27684d-b55c-4de7-a684-e221972d7657)
+<img width="452" height="522" alt="image" src="https://github.com/user-attachments/assets/22a24120-925d-46e0-b99a-d67c60be21a9" />
+
 
 ## RESULT
-
 Thus, an LSTM-based model for recognizing the named entities in the text has been developed successfully.
