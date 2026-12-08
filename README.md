@@ -36,9 +36,7 @@ Evaluate model accuracy, plot loss curves, and visualize predictions on a sample
 
 ## PROGRAM
 
-### Name: Nevathitha N 
 
-### Register Number: 212224230185
 
 ```python
 import pandas as pd
